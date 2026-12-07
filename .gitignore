@@ -3,6 +3,8 @@
 */build/
 */.dep/
 *.drmlgunit
+*.relgunit
+*.redrmunit
 *.mk2unit
 *.elf
 *.map

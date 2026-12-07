@@ -1,13 +1,16 @@
 Fluyt
 =====
 
-### Felucca's engines, as logue units
+### Felucca's engines, as ReDRUM and logue units
 
 [Felucca](https://github.com/hugelton/Felucca) is an open firmware for the M-VAVE FM-1, a small
 synthesizer built around a JieLi pi32v2 DSP. Its sound engines are plain integer C, self-contained,
-and each one is a different way of 'whistling'. Fluyt takes nine of them and ships each as its own
-unit: one for the [KORG drumlogue](https://www.korg.com/us/products/drums/drumlogue/), and one for
-the [KORG microKORG2](https://www.korg.com/us/products/synthesizers/microkorg2/) as well.
+and each one is a different way of 'whistling'.
+
+Fluyt takes nine of them and ships each as its own unit, for:
+ - [ReDRUM](https://rgrv.nl/redrum),
+ - [KORG drumlogue](https://www.korg.com/us/products/drums/drumlogue/),
+ - [KORG microKORG2](https://www.korg.com/us/products/synthesizers/microkorg2/).
 
 One engine, one unit, one file to install. Fluyt ANALOG is Felucca's ANALOG engine on the
 drumlogue; Fluyt FM6 is its six-operator FM; and so on for the nine. Each is played on the panel,
@@ -116,6 +119,19 @@ into a `SlotN` folder under `Units/Oscs` on the drive it appears as. Then pick t
 in the list as `F-ANALOG`, `F-TRIO`, and so on. `readelf -x .unit_header bin/fluyt_analog.mk2unit`
 shows what the instrument reads: the name, the osc target, the developer id, and the row count.
 
+
+### Redrum
+
+`build-redrum.sh` builds the nine drumlogue units as freestanding Cortex-M7
+redrmunits for ReDRUM, using the nolibc runtime from the ReGINE SDK checkout.
+It writes `bin/redrum/<unit>.redrmunit`.
+
+```sh
+./build-redrum.sh
+```
+
+Set `REGINE_SDK_DIR` if the SDK is not at `../regine-sdk`.
+Run `./build.sh` once first for the tables.
 
 #### The host checks
 
