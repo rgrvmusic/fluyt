@@ -117,6 +117,19 @@ in the list as `F-ANALOG`, `F-TRIO`, and so on. `readelf -x .unit_header bin/flu
 shows what the instrument reads: the name, the osc target, the developer id, and the row count.
 
 
+### Redrum
+
+`build-redrum.sh` builds the nine drumlogue units as freestanding Cortex-M7
+redrmunits for ReDRUM, using the nolibc runtime from the ReGINE SDK checkout.
+It writes `bin/redrum/<unit>.redrmunit`.
+
+```sh
+./build-redrum.sh
+```
+
+Set `REGINE_SDK_DIR` if the SDK is not at `../regine-sdk`.
+Run `./build.sh` once first for the tables.
+
 #### The host checks
 
 No container, no device:

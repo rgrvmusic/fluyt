@@ -22,6 +22,10 @@ INSTALLDIR ?= $(PROJECT_ROOT)
 
 include config.mk
 
+# The in-tree freestanding runtime, mounted read-only beside the repo. Only
+# read under NOLIBC=1; the host build links libc.
+NOLIBC_PATH ?= /regine-sdk/nolibc
+
 ##############################################################################
 # Common defaults
 #
@@ -31,6 +35,12 @@ PROJECT ?= my_unit
 
 # Target architecture
 TARGET_ARCH := armv7a
+
+# Cortex-M33/relgunit host (repico/redrum): Thumb-only, no NEON. The
+# freestanding runtime comes from the NOLIBC profile, which `make m33` selects.
+ifeq ($(M33),1)
+CROSS_COMPILE := arm-none-eabi-
+endif
 
 # Set to 'yes' if you want to see the full log while compiling.
 VERBOSE_COMPILE := no
@@ -127,6 +137,14 @@ endif
 # Linker extra options here.
 USE_LDOPT ?=
 
+# A Thumb shared object needs a PLT for calls that are not bound locally, and
+# this toolchain's linker cannot emit one. -Bsymbolic binds the unit's own
+# calls at link time; the remaining dynamic relocations are the few the
+# repico loader already handles.
+ifeq ($(M33),1)
+USE_LDOPT := -Bsymbolic
+endif
+
 # Enable this if you want link time optimizations (LTO)
 USE_LTO ?= yes
 
@@ -186,6 +204,30 @@ endif
 
 # CPU/Architecture
 
+ifeq ($(NOLIBC),1)
+PROJECT := $(PROJECT)_nolibc
+CSRC += $(NOLIBC_PATH)/nolibc_alloc.c
+CSRC += $(NOLIBC_PATH)/nolibc_mem.c
+CSRC += $(NOLIBC_PATH)/nolibc_math.c
+CSRC += $(NOLIBC_PATH)/nolibc_support.c
+CXXSRC += $(SHIM_PATH)/fluyt_nolibc.cc
+endif
+
+ifeq ($(M33),1)
+ifeq ($(RELGUNIT_ARCH),m7)
+# Cortex-M7, the NTS-1 mkII target: ARMv7E-M, Thumb, FPv4-SP.
+ARCH_OPT := -mcpu=cortex-m7 -mthumb -mno-thumb-interwork
+OPT += -mfloat-abi=hard -mfpu=fpv4-sp-d16 -fsingle-precision-constant
+DDEFS += -D__arm__ -D__cortex_m7__ -DTHUMB_NO_INTERWORKING -DTHUMB_PRESENT
+else
+ARCH_OPT := -mcpu=cortex-m33 -mthumb -march=armv8-m.main+fp+dsp
+OPT += -mfloat-abi=hard -mfpu=fpv5-sp-d16 -fsingle-precision-constant
+DDEFS += -D__arm__ -D__cortex_m33__
+endif
+DDEFS += -DFLUYT_RELGUINIT=1
+UNIT_EXT := .relgunit
+PROJECT := $(patsubst %_nolibc,%,$(PROJECT))
+else
 ARCH_OPT := -march=armv7-a -mtune=cortex-a7 -marm
 OPT += -mfloat-abi=hard -mfpu=neon-vfpv4
 ifeq ($(USE_VECTORIZATION),yes)
@@ -197,6 +239,8 @@ ifeq ($(USE_VECTORIZATION),yes)
   DDEF += -D__NEON__
 endif
 DDEFS += -D__arm__ -D__cortex_a7__
+UNIT_EXT := .drmlgunit
+endif
 
 # C Standard
 CSTD ?= -std=c11
@@ -413,8 +457,8 @@ else
 endif
 
 install: | $(OBJS) $(OUTFILES)
-	@echo Deploying to $(INSTALLDIR)/$(PROJECT).drmlgunit
-	@mv $(BUILDDIR)/$(PROJECT).drmlgunit $(INSTALLDIR)/
+	@echo Deploying to $(INSTALLDIR)/$(PROJECT)$(UNIT_EXT)
+	@mv $(BUILDDIR)/$(PROJECT).drmlgunit $(INSTALLDIR)/$(PROJECT)$(UNIT_EXT)
 	@echo
 	@echo Done
 	@echo
@@ -422,12 +466,40 @@ install: | $(OBJS) $(OUTFILES)
 clean: CLEAN_RULE_HOOK
 	@echo
 	@echo Cleaning
-	-rm -fR .dep $(BUILDDIR) $(PROJECT_ROOT)/$(PROJECT).drmlgunit
+	-rm -fR .dep $(BUILDDIR) $(PROJECT_ROOT)/$(PROJECT)$(UNIT_EXT)
 	@echo
 	@echo Done
 	@echo
 
 CLEAN_RULE_HOOK:
+
+# ---------------------------------------------------------------------------
+# Freestanding build: the in-tree C runtime replaces libc. --no-undefined is
+# deliberate: a host service this unit needs but the runtime does not provide
+# fails the build here, not on the device.
+# ---------------------------------------------------------------------------
+ifeq ($(NOLIBC),1)
+  OPT    := $(filter-out -ffast-math -flto,$(OPT))
+  COPT   := $(filter-out -ffast-math,$(COPT)) -ffreestanding -fno-builtin
+  CXXOPT := $(filter-out -ffast-math,$(CXXOPT)) -ffreestanding -fno-builtin \
+            -fno-exceptions -fno-rtti -fno-use-cxa-atexit \
+            -fno-unwind-tables -fno-asynchronous-unwind-tables
+  # The host runs this from XIP flash; keep the hot pass out of line.
+  COPT   := $(filter-out -finline-limit=9999999999,$(COPT))
+  COPT   := $(filter-out --param max-inline-insns-single=9999999999,$(COPT))
+  CXXOPT := $(filter-out -finline-limit=9999999999,$(CXXOPT))
+  CXXOPT := $(filter-out --param max-inline-insns-single=9999999999,$(CXXOPT))
+  COPT    += -ffunction-sections -fdata-sections
+  CXXOPT  += -ffunction-sections -fdata-sections
+  LDFLAGS := $(filter-out -lm -lc -flto,$(LDFLAGS)) -nostdlib -Wl,--no-undefined
+  LDFLAGS += -Wl,-Bsymbolic -Wl,--gc-sections -lgcc
+  LIBS :=
+endif
+
+.PHONY: m33
+m33:
+	@$(MAKE) clean NOLIBC=1 M33=1
+	@$(MAKE) install NOLIBC=1 M33=1
 
 #
 # Include the dependency files, should be the last of the makefile
